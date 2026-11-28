@@ -28,6 +28,22 @@
       "purpose": "any maskable"
     }
   ],
+  "shortcuts": [
+    {
+      "name": "Today's Plan",
+      "short_name": "Plan",
+      "description": "View today's meals and calories",
+      "url": "/?tab=Plan",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Shopping List",
+      "short_name": "Groceries",
+      "description": "Open your grocery shopping list",
+      "url": "/?modal=shopping",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
+    }
+  ],
   "screenshots": [],
   "lang": "en",
   "dir": "ltr"
