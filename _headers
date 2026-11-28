@@ -13,14 +13,12 @@
 /index.html
   Cache-Control: no-cache, no-store, must-revalidate
 
-# Web App Manifest
+# Web App Manifest & App Icons — must revalidate so logo updates immediately on all devices without clearing site data
 /manifest.json
-  Cache-Control: public, max-age=3600
-
-# Immutable static media & icons
+  Cache-Control: no-cache, no-store, must-revalidate
 /icon-192.png
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: no-cache, no-store, must-revalidate
 /icon-512.png
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: no-cache, no-store, must-revalidate
 /icon.svg
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: no-cache, no-store, must-revalidate
