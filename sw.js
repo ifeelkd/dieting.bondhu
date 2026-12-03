@@ -1,5 +1,5 @@
 // Dieting Bondhu Service Worker — instant-boot offline-first & low-data strategy
-const CACHE_NAME = 'db-v26';
+const CACHE_NAME = 'db-v27';
 const FONT_CACHE = 'db-fonts-v1';
 const ASSETS = [
   '/',
