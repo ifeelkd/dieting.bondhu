@@ -1,5 +1,5 @@
-// Dieting Bondhu Service Worker — auto-updating offline-first strategy
-const CACHE_NAME = 'db-v24';
+// Dieting Bondhu Service Worker — instant-boot offline-first & low-data strategy
+const CACHE_NAME = 'db-v25';
 const FONT_CACHE = 'db-fonts-v1';
 const ASSETS = [
   '/',
@@ -9,19 +9,27 @@ const ASSETS = [
   '/icon-512.png',
   '/manifest.json'
 ];
+let lowDataMode = false;
 
-// Handle skipWaiting message from client
 self.addEventListener('message', e => {
-  if (e.data && e.data.type === 'SKIP_WAITING') {
-    self.skipWaiting();
-  }
+  if (!e.data) return;
+  if (e.data.type === 'SKIP_WAITING') self.skipWaiting();
+  if (e.data.type === 'LOW_DATA') lowDataMode = !!e.data.value;
 });
 
 // Install: pre-cache core shell & activate immediately without waiting
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(
-    caches.open(CACHE_NAME).then(c => c.addAll(ASSETS))
+    caches.open(CACHE_NAME).then(c =>
+      Promise.all(
+        ASSETS.map(url =>
+          fetch(new Request(url, { cache: 'reload' }))
+            .then(res => (res && res.ok ? c.put(url, res) : null))
+            .catch(() => c.add(url).catch(() => null))
+        )
+      )
+    )
   );
 });
 
@@ -36,61 +44,89 @@ self.addEventListener('activate', e => {
 
 // Fetch handler
 self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+  if (!/^https?:$/i.test(url.protocol)) return;
 
-  // 0. Version check: strictly bypass all caching
+  // 0. Version check: strictly bypass caching (skip in low data mode)
   if (url.pathname === '/version.json') {
+    if (lowDataMode) {
+      e.respondWith(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      return;
+    }
     e.respondWith(fetch(e.request, { cache: 'no-store' }));
     return;
   }
 
-  // 1. Google Fonts: Cache-first (fonts never change once downloaded)
+  // 1. Google Fonts: Cache-first (skip remote download in low data mode)
   if (url.hostname.includes('fonts.googleapis.com') || url.hostname.includes('fonts.gstatic.com')) {
     e.respondWith(
       caches.open(FONT_CACHE).then(cache =>
-        cache.match(e.request).then(cached =>
-          cached || fetch(e.request).then(res => {
+        cache.match(e.request).then(cached => {
+          if (cached) return cached;
+          if (lowDataMode) {
+            return new Response('', { status: 200, headers: { 'Content-Type': 'text/css' } });
+          }
+          return fetch(e.request).then(res => {
             if (res && res.status === 200) cache.put(e.request, res.clone());
             return res;
-          })
-        )
+          }).catch(() => new Response('', { status: 200, headers: { 'Content-Type': 'text/css' } }));
+        })
       )
     );
     return;
   }
 
-  // 2. HTML navigation requests (/, /index.html): Network-First!
-  // Always fetch fresh HTML from network so new updates show up immediately.
-  // If offline or request fails, seamlessly fall back to cached shell.
+  // 2. HTML navigation requests (/, /index.html): Instant Cache-First + Background Revalidation!
+  // Prevents offline / slow-data black screens completely by serving cached shell in <5ms.
   if (e.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     e.respondWith(
-      fetch(e.request)
-        .then(res => {
-          if (res && res.status === 200) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then(c => c.put(e.request, clone));
-          }
-          return res;
-        })
-        .catch(() => caches.match(e.request).then(c => c || caches.match('/index.html')))
+      caches.open(CACHE_NAME).then(async cache => {
+        const cached =
+          (await cache.match(e.request, { ignoreSearch: true })) ||
+          (await cache.match('/index.html')) ||
+          (await cache.match('/'));
+
+        const revalidate = () =>
+          fetch(e.request).then(res => {
+            if (res && res.status === 200) {
+              cache.put('/index.html', res.clone());
+              cache.put('/', res.clone());
+            }
+            return res;
+          }).catch(() => null);
+
+        if (cached) {
+          if (!lowDataMode) e.waitUntil(revalidate());
+          return cached;
+        }
+        const netRes = await revalidate();
+        return netRes || (await caches.match('/index.html')) || Response.error();
+      })
     );
     return;
   }
 
-  // 3. Same-origin assets (icons, manifest): Stale-While-Revalidate
-  // Return cached version fast, while fetching fresh copy in background.
+  // 3. Same-origin assets (icons, manifest): Cache-First / Stale-While-Revalidate (ignoreSearch fallback for ?v=...)
   if (url.origin === location.origin) {
     e.respondWith(
-      caches.match(e.request).then(cached => {
+      caches.open(CACHE_NAME).then(async cache => {
+        const cached =
+          (await cache.match(e.request)) ||
+          (await cache.match(e.request, { ignoreSearch: true }));
         const netFetch = fetch(e.request).then(res => {
           if (res && res.status === 200) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then(c => c.put(e.request, clone));
+            cache.put(e.request, res.clone());
+            cache.put(url.pathname, res.clone());
           }
           return res;
         }).catch(() => null);
 
-        return cached || netFetch;
+        if (cached) {
+          if (!lowDataMode) e.waitUntil(netFetch);
+          return cached;
+        }
+        return (await netFetch) || Response.error();
       })
     );
     return;
